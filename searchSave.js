@@ -255,12 +255,25 @@
             font-family: Rubik, Arial, sans-serif; font-size: 14px; color: #222; z-index: 1000;
         }
         .title .titleText { flex: 1; min-width: 0; }
-        .searchToggle {
+        .searchToggle, .dateToggle {
             flex: none; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
             border: none; border-radius: 50%; background: transparent; color: #fff; cursor: pointer;
         }
-        .searchToggle:hover, .searchToggle.on { background: rgba(255, 255, 255, 0.22); }
-        .searchToggle svg { width: 15px; height: 15px; }
+        .searchToggle:hover, .searchToggle.on, .dateToggle:hover, .dateToggle.on { background: rgba(255, 255, 255, 0.22); }
+        .searchToggle svg, .dateToggle svg { width: 15px; height: 15px; }
+        .dateBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #e5e5e5; }
+        .dateBar[hidden] { display: none; }
+        .dateBar select, .dateBar input {
+            height: 28px; box-sizing: border-box; padding: 0 6px; border: 1px solid #c9c9c9; border-radius: 6px;
+            font: inherit; font-size: 12px; color: #222; background: #fff; outline: none;
+        }
+        .dateBar select:focus, .dateBar input:focus { border-color: #085C97; box-shadow: 0 0 0 2px #e6f1f9; }
+        .dateBar label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #555; }
+        .dateBar label[hidden] { display: none; }
+        .dateBar .clear {
+            margin-left: auto; border: none; background: none; color: #085C97; font: inherit; font-size: 12px;
+            font-weight: 600; text-decoration: underline; cursor: pointer;
+        }
         .searchBar { padding: 8px 12px; border-bottom: 1px solid #e5e5e5; }
         .searchBar[hidden] { display: none; }
         .searchBar input {
@@ -303,6 +316,7 @@
         }
     `;
     const SEARCH_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    const CALENDAR_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M3 8.5h14M7 2.5v3M13 2.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>';
     const CROSS_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>';
 
     let host = null;
@@ -313,6 +327,11 @@
     let searchToggle = null;
     let searchBar = null;
     let searchInput = null;
+    let dateToggle = null;
+    let dateBar = null;
+    let dateMode = "single"; // "single" day or a "range" of days
+    let dateFrom = ""; // yyyy-mm-dd, as given by the date inputs (the day itself in single mode)
+    let dateTo = "";
     let query = ""; // text typed in the panel's search box: filters every saved customer, not only the shown 20
     // only the newest 20 rows are drawn (faster); "Show more" adds 20. The details card and the suggestion still use every saved number
     const PAGE_SIZE = 20;
@@ -425,7 +444,15 @@
         searchToggle.setAttribute("aria-label", "Search customers");
         searchToggle.innerHTML = SEARCH_ICON;
         searchToggle.addEventListener("click", () => setSearchOpen(searchBar.hidden));
-        title.append(titleText, searchToggle);
+        dateToggle = document.createElement("button");
+        dateToggle.type = "button";
+        dateToggle.className = "dateToggle";
+        dateToggle.title = "Filter by date";
+        dateToggle.setAttribute("aria-label", "Filter by date");
+        dateToggle.innerHTML = CALENDAR_ICON;
+        dateToggle.addEventListener("click", () => setDateOpen(dateBar.hidden));
+        title.append(titleText, searchToggle, dateToggle);
+        dateBar = buildDateBar();
         searchBar = document.createElement("div");
         searchBar.className = "searchBar";
         searchBar.hidden = true;
@@ -460,10 +487,100 @@
                 deleteNumber(target.dataset.number);
             }
         });
-        panel.append(title, searchBar, list);
+        panel.append(title, searchBar, dateBar, list);
         root.append(style, panel);
         document.body.append(host);
         alignWithHeader();
+    }
+
+    function buildDateBar() {
+        const bar = document.createElement("div");
+        bar.className = "dateBar";
+        bar.hidden = true;
+        const mode = document.createElement("select");
+        mode.setAttribute("aria-label", "Date filter type");
+        mode.add(new Option("Single day", "single"));
+        mode.add(new Option("Date range", "range"));
+        const makeInput = (text) => {
+            const label = document.createElement("label");
+            const input = document.createElement("input");
+            input.type = "date";
+            input.setAttribute("aria-label", text);
+            label.append(text, input);
+            return { label, input };
+        };
+        const from = makeInput("From");
+        const to = makeInput("To");
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "clear";
+        clear.textContent = "Clear";
+        const apply = () => {
+            dateMode = mode.value;
+            to.label.hidden = dateMode === "single";
+            from.label.firstChild.nodeValue = dateMode === "single" ? "Day" : "From";
+            dateFrom = from.input.value;
+            dateTo = dateMode === "range" ? to.input.value : "";
+            // a range typed the wrong way round still works
+            if (dateMode === "range" && dateFrom && dateTo && dateFrom > dateTo) {
+                [dateFrom, dateTo] = [dateTo, dateFrom];
+            }
+            shown = PAGE_SIZE;
+            render(current);
+        };
+        mode.addEventListener("change", apply);
+        from.input.addEventListener("change", apply);
+        to.input.addEventListener("change", apply);
+        clear.addEventListener("click", () => {
+            from.input.value = "";
+            to.input.value = "";
+            apply();
+        });
+        bar.addEventListener("keydown", (event) => {
+            event.stopPropagation();
+            if (event.key === "Escape") {
+                setDateOpen(false);
+            }
+        });
+        bar.append(mode, from.label, to.label, clear);
+        bar.reset = () => {
+            mode.value = "single";
+            from.input.value = "";
+            to.input.value = "";
+            apply();
+        };
+        apply();
+        return bar;
+    }
+
+    function setDateOpen(open) {
+        dateBar.hidden = !open;
+        dateToggle.classList.toggle("on", open);
+        if (!open) {
+            dateBar.reset(); // closing the bar removes the date filter
+        }
+    }
+
+    // local calendar day (yyyy-mm-dd) of a saved time
+    function dayOf(iso) {
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) {
+            return "";
+        }
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part, i) => String(part).padStart(i ? 2 : 4, "0")).join("-");
+    }
+
+    // a number matches a date filter when it was searched on a chosen day: the first or the last time it was searched
+    function matchesDate(entry) {
+        if (!dateFrom && !dateTo) {
+            return true;
+        }
+        const from = dateFrom || "0000-00-00";
+        const to = dateMode === "single" ? dateFrom : (dateTo || "9999-99-99");
+        return [entry.firstSearchedAt, entry.lastSearchedAt].some((time) => {
+            const day = dayOf(time);
+            return day && day >= from && day <= to;
+        });
     }
 
     function setSearchOpen(open) {
@@ -483,28 +600,32 @@
         if (host) {
             host.remove();
             query = "";
-            host = list = title = titleText = searchToggle = searchBar = searchInput = null;
+            dateMode = "single";
+            dateFrom = dateTo = "";
+            host = list = title = titleText = searchToggle = searchBar = searchInput = dateToggle = dateBar = null;
         }
     }
 
     function render(saved) {
         current = saved || {};
-        if (!host) {
+        if (!host || !list) {
             return;
         }
         const all = Object.entries(current)
             .sort((a, b) => String(b[1].lastSearchedAt).localeCompare(String(a[1].lastSearchedAt)));
         // a search looks through every saved customer (newest first), then the rows are paged like the normal list
-        const entries = query
-            ? all.filter(([number, entry]) => `${entry.name || ""} ${number} ${entry.aid || ""}`.toLowerCase().includes(query))
+        const filtering = Boolean(query || dateFrom || dateTo);
+        const entries = filtering
+            ? all.filter(([number, entry]) => matchesDate(entry)
+                && (!query || `${entry.name || ""} ${number} ${entry.aid || ""}`.toLowerCase().includes(query)))
             : all;
-        titleText.textContent = query ? `Searched numbers (${entries.length} of ${all.length})` : `Searched numbers (${all.length})`;
+        titleText.textContent = filtering ? `Searched numbers (${entries.length} of ${all.length})` : `Searched numbers (${all.length})`;
         alignWithHeader();
         list.replaceChildren();
         if (entries.length === 0) {
             const empty = document.createElement("li");
             empty.className = "empty";
-            empty.textContent = query ? "No customer matches" : "No numbers searched yet";
+            empty.textContent = filtering ? "No customer matches" : "No numbers searched yet";
             list.append(empty);
             return;
         }
