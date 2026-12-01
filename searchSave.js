@@ -254,7 +254,21 @@
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
             font-family: Rubik, Arial, sans-serif; font-size: 14px; color: #222; z-index: 1000;
         }
-        .title { padding: 8px 12px; background: var(--lwc-brandNavigationBarBackgroundColor, #1E2443); color: #fff; font-weight: 600; border-radius: 7px 7px 0 0; }
+        .title .titleText { flex: 1; min-width: 0; }
+        .searchToggle {
+            flex: none; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+            border: none; border-radius: 50%; background: transparent; color: #fff; cursor: pointer;
+        }
+        .searchToggle:hover, .searchToggle.on { background: rgba(255, 255, 255, 0.22); }
+        .searchToggle svg { width: 15px; height: 15px; }
+        .searchBar { padding: 8px 12px; border-bottom: 1px solid #e5e5e5; }
+        .searchBar[hidden] { display: none; }
+        .searchBar input {
+            width: 100%; box-sizing: border-box; height: 30px; padding: 0 10px; border: 1px solid #c9c9c9; border-radius: 6px;
+            font: inherit; font-size: 13px; color: #222; outline: none;
+        }
+        .searchBar input:focus { border-color: #085C97; box-shadow: 0 0 0 2px #e6f1f9; }
+        .title { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--lwc-brandNavigationBarBackgroundColor, #1E2443); color: #fff; font-weight: 600; border-radius: 7px 7px 0 0; }
         ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
         li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid #e5e5e5; }
         li:last-child { border-bottom: none; }
@@ -288,12 +302,18 @@
             text-decoration: underline; cursor: pointer;
         }
     `;
+    const SEARCH_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     const CROSS_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>';
 
     let host = null;
     let list = null;
     let title = null;
     let current = {};
+    let titleText = null;
+    let searchToggle = null;
+    let searchBar = null;
+    let searchInput = null;
+    let query = ""; // text typed in the panel's search box: filters every saved customer, not only the shown 20
     // only the newest 20 rows are drawn (faster); "Show more" adds 20. The details card and the suggestion still use every saved number
     const PAGE_SIZE = 20;
     let shown = PAGE_SIZE;
@@ -396,6 +416,36 @@
         panel.className = "panel";
         title = document.createElement("div");
         title.className = "title";
+        titleText = document.createElement("span");
+        titleText.className = "titleText";
+        searchToggle = document.createElement("button");
+        searchToggle.type = "button";
+        searchToggle.className = "searchToggle";
+        searchToggle.title = "Search customers";
+        searchToggle.setAttribute("aria-label", "Search customers");
+        searchToggle.innerHTML = SEARCH_ICON;
+        searchToggle.addEventListener("click", () => setSearchOpen(searchBar.hidden));
+        title.append(titleText, searchToggle);
+        searchBar = document.createElement("div");
+        searchBar.className = "searchBar";
+        searchBar.hidden = true;
+        searchInput = document.createElement("input");
+        searchInput.type = "text";
+        searchInput.placeholder = "Search name, number or application ID";
+        searchInput.setAttribute("aria-label", "Search customers");
+        searchInput.autocomplete = "off";
+        searchInput.addEventListener("input", () => {
+            query = searchInput.value.trim().toLowerCase();
+            shown = PAGE_SIZE;
+            render(current);
+        });
+        searchInput.addEventListener("keydown", (event) => {
+            event.stopPropagation(); // the page has its own key shortcuts
+            if (event.key === "Escape") {
+                setSearchOpen(false);
+            }
+        });
+        searchBar.append(searchInput);
         list = document.createElement("ul");
         list.addEventListener("click", (event) => {
             const target = event.target.closest("button");
@@ -410,16 +460,30 @@
                 deleteNumber(target.dataset.number);
             }
         });
-        panel.append(title, list);
+        panel.append(title, searchBar, list);
         root.append(style, panel);
         document.body.append(host);
         alignWithHeader();
     }
 
+    function setSearchOpen(open) {
+        searchBar.hidden = !open;
+        searchToggle.classList.toggle("on", open);
+        if (open) {
+            searchInput.focus();
+        } else {
+            searchInput.value = "";
+            query = "";
+            shown = PAGE_SIZE;
+            render(current);
+        }
+    }
+
     function unmountPanel() {
         if (host) {
             host.remove();
-            host = list = title = null;
+            query = "";
+            host = list = title = titleText = searchToggle = searchBar = searchInput = null;
         }
     }
 
@@ -428,15 +492,19 @@
         if (!host) {
             return;
         }
-        const entries = Object.entries(current)
+        const all = Object.entries(current)
             .sort((a, b) => String(b[1].lastSearchedAt).localeCompare(String(a[1].lastSearchedAt)));
-        title.textContent = `Searched numbers (${entries.length})`;
+        // a search looks through every saved customer (newest first), then the rows are paged like the normal list
+        const entries = query
+            ? all.filter(([number, entry]) => `${entry.name || ""} ${number} ${entry.aid || ""}`.toLowerCase().includes(query))
+            : all;
+        titleText.textContent = query ? `Searched numbers (${entries.length} of ${all.length})` : `Searched numbers (${all.length})`;
         alignWithHeader();
         list.replaceChildren();
         if (entries.length === 0) {
             const empty = document.createElement("li");
             empty.className = "empty";
-            empty.textContent = "No numbers searched yet";
+            empty.textContent = query ? "No customer matches" : "No numbers searched yet";
             list.append(empty);
             return;
         }
