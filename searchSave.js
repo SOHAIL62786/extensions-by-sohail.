@@ -148,6 +148,37 @@
         });
     }
 
+    // A customer opened as "NTB..." (new to bank) gets a real name later. When a customer page is on screen and its
+    // AID belongs to a saved number whose saved name contains "ntb", the saved name is compared with the page's name
+    // and replaced if it changed. Names without "ntb" are never touched here.
+    const NTB_NAME = /ntb/i;
+    function refreshNtbName() {
+        if (document.visibilityState !== "visible") {
+            return;
+        }
+        const aid = readAid();
+        const name = aid ? readCustomerName() : null;
+        if (!aid || !name) {
+            return;
+        }
+        chrome.storage.local.get(STORAGE_KEY, (result) => {
+            if (chrome.runtime.lastError) {
+                return;
+            }
+            const saved = result[STORAGE_KEY] || {};
+            const isStale = (entry) => entry && entry.aid === aid && NTB_NAME.test(entry.name || "") && entry.name !== name;
+            if (!Object.values(saved).some(isStale)) {
+                return; // nothing to change: no write, so no storage events
+            }
+            for (const number of Object.keys(saved)) {
+                if (isStale(saved[number])) {
+                    saved[number].name = name;
+                }
+            }
+            chrome.storage.local.set({ [STORAGE_KEY]: saved });
+        });
+    }
+
     // year of birth shown on the customer page ("2002-07-15" from the date field, or "15/07/2002")
     function readBirthYear() {
         const input = document.querySelector(DOB_INPUT);
@@ -964,6 +995,7 @@
         try {
             await updateCustomer(); // first: fixes the AID
             await updatePassword(); // then: only for that AID
+            refreshNtbName();
         } finally {
             reading = false;
         }
