@@ -11,6 +11,7 @@
     <button type="button" class="tab" data-page="search">Search Data</button>
     <button type="button" class="tab" data-page="menu">Menu List</button>
     <button type="button" class="tab" data-page="reports">Reports</button>
+    <button type="button" class="tab" data-page="loans">Loan Check</button>
   </nav>
 
   <div id="page-home" class="page">
@@ -127,6 +128,41 @@
     </form>
     <p id="reportHint" class="hint">Report = Download Report (table as shown). Data or unregistered = Download Data (all records).</p>
     <p id="reportMessage" class="message" role="alert"></p>
+  </main>
+  </div>
+
+  <div id="page-loans" class="page" hidden>
+  <main class="column wide">
+    <h1>Loan Check</h1>
+    <section class="card">
+      <textarea id="loanInput" rows="5" spellcheck="false" placeholder="Paste loan numbers, one per line (or separated by commas / spaces)"></textarea>
+      <div class="loanButtons">
+        <button type="button" id="loanStart" class="primary">Start</button>
+        <button type="button" id="loanStop" disabled>Stop</button>
+        <button type="button" id="loanClear">Clear results</button>
+        <span id="loanStatus" class="loanStatus"></span>
+      </div>
+      <p class="hint">Opens Paytm &gt; Loan EMI (sign in there once) and checks each number one by one. Nothing is paid.</p>
+    </section>
+    <section class="card" id="loanResultCard" hidden>
+      <div class="loanButtons">
+        <button type="button" id="loanCopy">Copy list</button>
+        <button type="button" id="loanDownload">Download Excel</button>
+        <span id="loanCopied" class="loanStatus"></span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th class="sno">S.No</th>
+            <th>Loan number</th>
+            <th>Consumer name</th>
+            <th>Amount</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="loanRows"></tbody>
+      </table>
+    </section>
   </main>
   </div>
 

@@ -211,6 +211,7 @@ function showPage(name) {
     document.getElementById("page-search").hidden = name !== "search";
     document.getElementById("page-menu").hidden = name !== "menu";
     document.getElementById("page-reports").hidden = name !== "reports";
+    document.getElementById("page-loans").hidden = name !== "loans";
 }
 
 tabs.forEach((tab) => tab.addEventListener("click", () => showPage(tab.dataset.page)));
@@ -662,6 +663,131 @@ for (const [key, label] of Object.entries(REPORT_TYPES)) {
     reportTypeInput.add(new Option(label, key));
 }
 renderReports();
+
+// ---------- loan check page ----------
+// The run itself happens on the Paytm page (loanCheck.js); this page starts/stops it and shows what was saved.
+const LOAN_KEY = "loanCheck";
+const LOAN_FORMAT = /^[A-Z0-9]{14,16}$/;
+const PAYTM_URL = "https://paytm.com/loan-emi-payment";
+const loanInput = document.getElementById("loanInput");
+const loanStart = document.getElementById("loanStart");
+const loanStop = document.getElementById("loanStop");
+const loanStatus = document.getElementById("loanStatus");
+const loanRows = document.getElementById("loanRows");
+const loanResultCard = document.getElementById("loanResultCard");
+let loanState = null;
+
+function loanText(item) {
+    return item.status === "ok" ? "Found" : item.status === "error" ? (item.note || "Error") : "Waiting";
+}
+
+function loanTable() {
+    // header + one row per loan; "Other details" holds any extra label/value pairs the page showed
+    const rows = [["Loan number", "Consumer name", "Amount", "Other details", "Status", "Checked at"]];
+    for (const item of loanState.items) {
+        rows.push([
+            item.loan, item.name || "", item.amount || "",
+            (item.details || []).map(([label, value]) => `${label}: ${value}`).join("; "),
+            loanText(item), item.checkedAt ? new Date(item.checkedAt).toLocaleString() : "",
+        ]);
+    }
+    return rows;
+}
+
+function renderLoans() {
+    const items = loanState ? loanState.items : [];
+    loanResultCard.hidden = items.length === 0;
+    loanRows.replaceChildren();
+    items.forEach((item, index) => {
+        const row = document.createElement("tr");
+        const serial = textCell(index + 1);
+        serial.className = "sno";
+        const status = textCell(loanText(item));
+        status.className = item.status === "ok" ? "loanGood" : item.status === "error" ? "loanBad" : "";
+        row.append(serial, textCell(item.loan), textCell(item.name || ""), textCell(item.amount || ""), status);
+        loanRows.append(row);
+    });
+    const running = loanState && loanState.status === "running";
+    const done = items.filter((item) => item.status !== "pending").length;
+    loanStart.disabled = running;
+    loanStop.disabled = !running;
+    loanStatus.textContent = !loanState ? ""
+        : running ? `Running ${done} / ${items.length}`
+        : `${loanState.message || (loanState.status === "done" ? "Finished" : "")} (${done} / ${items.length})`;
+}
+
+async function startLoans() {
+    const loans = Array.from(new Set(loanInput.value.toUpperCase().split(/[\s,;]+/).filter(Boolean)));
+    if (loans.length === 0) {
+        loanStatus.textContent = "Add at least one loan number";
+        return;
+    }
+    const items = loans.map((loan) => LOAN_FORMAT.test(loan)
+        ? { loan, status: "pending" }
+        : { loan, status: "error", note: "Invalid loan number (14-16 letters/digits)" });
+    await chrome.storage.local.set({ [LOAN_KEY]: { status: "running", owner: null, beat: 0, items } });
+    // use the Paytm tab that is already open, otherwise open one; the page continues the run by itself
+    const tabs = await chrome.tabs.query({ url: ["https://paytm.com/loan-emi-payment*", "https://www.paytm.com/loan-emi-payment*"] });
+    if (tabs.length > 0) {
+        await chrome.tabs.update(tabs[0].id, { active: true });
+        await chrome.windows.update(tabs[0].windowId, { focused: true });
+    } else {
+        await chrome.tabs.create({ url: PAYTM_URL });
+    }
+}
+
+async function stopLoans() {
+    const result = await chrome.storage.local.get(LOAN_KEY);
+    if (result[LOAN_KEY]) {
+        await chrome.storage.local.set({ [LOAN_KEY]: { ...result[LOAN_KEY], status: "stopped", message: "Stopped" } });
+    }
+}
+
+async function copyLoans() {
+    const text = loanTable().map((row) => row.join("\t")).join("\n");
+    await navigator.clipboard.writeText(text);
+    document.getElementById("loanCopied").textContent = "Copied";
+    setTimeout(() => { document.getElementById("loanCopied").textContent = ""; }, 2000);
+}
+
+function downloadLoans() {
+    const save = () => {
+        const sheet = XLSX.utils.aoa_to_sheet(loanTable());
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, sheet, "Loan check");
+        const now = new Date();
+        const day = [now.getDate(), now.getMonth() + 1, now.getFullYear()].map((part, i) => String(part).padStart(i < 2 ? 2 : 4, "0")).join("-");
+        XLSX.writeFile(workbook, `Loan check ${day}.xlsx`);
+    };
+    if (typeof XLSX !== "undefined") {
+        save();
+        return;
+    }
+    const script = document.createElement("script"); // loaded only when needed: the library is large
+    script.src = "xlsx.full.min.js";
+    script.onload = save;
+    document.head.append(script);
+}
+
+document.getElementById("loanStart").addEventListener("click", startLoans);
+document.getElementById("loanStop").addEventListener("click", stopLoans);
+document.getElementById("loanClear").addEventListener("click", async () => {
+    await chrome.storage.local.remove(LOAN_KEY);
+    loanState = null;
+    renderLoans();
+});
+document.getElementById("loanCopy").addEventListener("click", copyLoans);
+document.getElementById("loanDownload").addEventListener("click", downloadLoans);
+chrome.storage.local.get(LOAN_KEY).then((result) => {
+    loanState = result[LOAN_KEY] || null;
+    renderLoans();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[LOAN_KEY]) {
+        loanState = changes[LOAN_KEY].newValue || null;
+        renderLoans();
+    }
+});
 
 // ---------- extension & device info ----------
 const ADMIN = "SOHAIL62786";
