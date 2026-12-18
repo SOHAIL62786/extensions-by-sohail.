@@ -79,6 +79,13 @@
         return /^enter \d+-\d+ digits/i.test(text) ? "" : text;
     }
 
+    // after a loan number is typed the form shows a "Get Payable Amount" button; the details appear once it is clicked.
+    // Only this button is ever clicked, never "Proceed to Pay" / "Pay EMI".
+    function payableButton() {
+        return Array.from(document.querySelectorAll("button"))
+            .find((button) => /^get payable amount$/i.test(clean(button.textContent)) && !button.disabled) || null;
+    }
+
     async function lookUp(loan) {
         const input = inputByLabel("Loan Number");
         if (!input) {
@@ -93,12 +100,24 @@
         setValue(input, loan);
         let last = "";
         let stable = 0;
+        let clicks = 0;
+        let clickedAt = 0;
         const started = Date.now();
         while (Date.now() - started < LOOKUP_TIMEOUT) {
             await sleep(400);
             const details = readDetails();
+            const button = details ? null : payableButton();
+            // click it once, and once more if nothing came back 6 s later
+            if (button && (clicks === 0 || (clicks === 1 && Date.now() - clickedAt > 6000))) {
+                button.click();
+                clicks++;
+                clickedAt = Date.now();
+                continue;
+            }
             const amountBox = inputByLabel("Amount");
-            const amount = amountBox ? clean(amountBox.value) : "";
+            // the amount is the "Amount" box; if the page shows it as plain text instead, take that row
+            const shown = details && details.pairs.find(([label]) => /amount|due/i.test(label));
+            const amount = (amountBox && clean(amountBox.value)) || (shown ? shown[1] : "");
             if (details) {
                 const signature = JSON.stringify([details.name, amount]);
                 stable = signature === last ? stable + 1 : 0; // wait until the page stops changing
@@ -108,7 +127,8 @@
                 }
             } else {
                 const message = readMessage(input);
-                if (message && Date.now() - started > 1500) {
+                // an error message counts once the button was clicked and the page had time to answer
+                if (message && (clicks > 0 ? Date.now() - clickedAt > 2500 : Date.now() - started > 1500 && !button)) {
                     return { ok: false, note: message };
                 }
             }
